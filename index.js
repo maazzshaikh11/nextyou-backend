@@ -9,6 +9,7 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
+/* ---------- Health check ---------- */
 app.get("/", (req, res) => {
   res.status(200).json({
     status: "ok",
@@ -16,22 +17,39 @@ app.get("/", (req, res) => {
   });
 });
 
+/* ---------- OpenAI client ---------- */
+if (!process.env.OPENAI_API_KEY) {
+  console.error("❌ OPENAI_API_KEY is missing");
+}
+
 const openai = new OpenAI({
   apiKey: process.env.OPENAI_API_KEY,
 });
 
+/* ---------- Chat endpoint ---------- */
 app.post("/chat", async (req, res) => {
   try {
-    const { message, userContext } = req.body;
+    const { message, userContext = {} } = req.body;
+
+    if (!message) {
+      return res.status(400).json({ error: "Message is required" });
+    }
+
+    const {
+      personality = "chill",
+      usageMinutes = 5,
+      movement = 3000,
+      sleepHours = 6.5,
+    } = userContext;
 
     const systemPrompt = `
 You are NextYou, an AI fitness companion.
 
 User context:
-- personality: ${userContext?.personality || "chill"}
-- usageMinutes: ${userContext?.usageMinutes || 5}
-- movement: ${userContext?.movement || 3000}
-- sleepHours: ${userContext?.sleepHours || 6.5}
+- personality: ${personality}
+- usageMinutes: ${usageMinutes}
+- movement: ${movement}
+- sleepHours: ${sleepHours}
 
 Rules:
 1. Adapt tone to personality.
@@ -42,7 +60,7 @@ Rules:
 `;
 
     const completion = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
+      model: "gpt-3.5-turbo",
       messages: [
         { role: "system", content: systemPrompt },
         { role: "user", content: message },
@@ -51,16 +69,23 @@ Rules:
       max_tokens: 300,
     });
 
-    res.json({
-      reply: completion.choices[0].message.content,
-    });
+    const reply =
+      completion?.choices?.[0]?.message?.content ||
+      "Sorry, I couldn't generate a response.";
+
+    res.json({ reply });
   } catch (error) {
-    console.error(error);
-    res.status(500).json({ error: "OpenAI request failed" });
+    console.error("🔥 OpenAI error:", error?.response?.data || error.message);
+
+    res.status(500).json({
+      error: "OpenAI request failed",
+      details: error?.response?.data || error.message,
+    });
   }
 });
 
+/* ---------- Server ---------- */
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
+  console.log(`✅ Server running on port ${PORT}`);
 });
